@@ -158,36 +158,13 @@ class SaasProvisionerHelper
     }
 
     /**
-     * Provisiona a infraestrutura do tenant no cluster K3s (Namespace, Secret, Deployment e Service)
+     * Constrói os payloads (manifestos Kubernetes) exatos enviados à API REST do K3s para um tenant
      */
-    public static function provisionTenant(int $idTenant, $link): array
+    public static function buildTenantManifests(array $t): array
     {
-        $idSafe = (int)$idTenant;
-        $q = "SELECT * FROM saas_tenants WHERE id_tenant = '$idSafe' LIMIT 1";
-        $res = DBExecute($link, $q);
-        if (!$res || mysqli_num_rows($res) === 0) {
-            return ['success' => false, 'message' => 'Tenant não encontrado.'];
-        }
-        $t = mysqli_fetch_assoc($res);
-
-        $k3s = new K3sClientHelper();
-        $health = $k3s->checkHealth();
-        if (!$health['healthy']) {
-            return ['success' => false, 'message' => 'Cluster K3s indisponível: ' . ($health['error'] ?? 'Sem conexão')];
-        }
-
-        // Roteamento para serviços especializados de infraestrutura (ex: RustDesk Server)
-        if ($t['slug_instancia'] === 'rustdesk' || strpos($t['versao_imagem'] ?? '', 'rustdesk') !== false) {
-            return self::provisionRustDesk($t, $k3s, $link);
-        }
-
         $namespace = $t['namespace_k8s'];
         $appName = "app-{$t['slug_instancia']}";
 
-        // 1. Cria o Namespace no Kubernetes (se ainda não existir)
-        $k3s->createNamespace($namespace);
-
-        // 2. Cria ou atualiza Secret com as variáveis de ambiente do tenant
         $dbHostFinal = !empty($t['db_host']) ? $t['db_host'] : (defined('SAAS_DEFAULT_DB_HOST') ? SAAS_DEFAULT_DB_HOST : (defined('DB_HOSTNAME') ? DB_HOSTNAME : '127.0.0.1'));
         $dbPortFinal = !empty($t['db_port']) ? (string)$t['db_port'] : '3306';
         $appModeVet = (!isset($t['app_mode_vet']) || (int)$t['app_mode_vet'] === 1) ? 'true' : 'false';
@@ -196,9 +173,9 @@ class SaasProvisionerHelper
         $stringData = [
             'DB_HOSTNAME' => $dbHostFinal,
             'DB_PORT' => $dbPortFinal,
-            'DB_DATABASE' => $t['db_name'],
-            'DB_USERNAME' => $t['db_user'],
-            'DB_PASSWORD' => $t['db_password'],
+            'DB_DATABASE' => $t['db_name'] ?? '',
+            'DB_USERNAME' => $t['db_user'] ?? '',
+            'DB_PASSWORD' => $t['db_password'] ?? '',
             'DB_CHARSET' => 'UTF8',
             'APP_MODE_VET' => $appModeVet,
             'APP_MASTER_KEY' => $appMasterKey,
@@ -223,6 +200,20 @@ class SaasProvisionerHelper
             }
         }
 
+        $envHash = md5(json_encode($stringData));
+
+        $namespacePayload = [
+            'apiVersion' => 'v1',
+            'kind' => 'Namespace',
+            'metadata' => [
+                'name' => $namespace,
+                'labels' => [
+                    'app.kubernetes.io/managed-by' => 'dinovatech-saas-master',
+                    'tenant' => $namespace
+                ]
+            ]
+        ];
+
         $secretPayload = [
             'apiVersion' => 'v1',
             'kind' => 'Secret',
@@ -233,12 +224,18 @@ class SaasProvisionerHelper
             'type' => 'Opaque',
             'stringData' => $stringData
         ];
-        $secRes = $k3s->request('POST', "/api/v1/namespaces/{$namespace}/secrets", $secretPayload);
-        if (!$secRes['success'] && ($secRes['http_code'] ?? 0) === 409) {
-            $k3s->request('PUT', "/api/v1/namespaces/{$namespace}/secrets/tenant-env", $secretPayload);
-        }
 
-        // 3. Cria ou atualiza Deployment com RollingUpdate Zero-Downtime
+        $readinessProbe = [
+            'httpGet' => [
+                'path' => self::normalizeReadinessPath($t['readiness_path'] ?? null),
+                'port' => 80
+            ],
+            'initialDelaySeconds' => 4,
+            'periodSeconds' => 5,
+            'timeoutSeconds' => 2,
+            'failureThreshold' => 3
+        ];
+
         $deploymentPayload = [
             'apiVersion' => 'apps/v1',
             'kind' => 'Deployment',
@@ -269,6 +266,9 @@ class SaasProvisionerHelper
                         'labels' => [
                             'app' => $appName,
                             'tenant' => $t['slug_instancia']
+                        ],
+                        'annotations' => [
+                            'dinovatech.com/env-hash' => $envHash
                         ]
                     ],
                     'spec' => [
@@ -293,64 +293,14 @@ class SaasProvisionerHelper
                                         'memory' => $t['limite_memoria']
                                     ]
                                 ],
-                                'readinessProbe' => [
-                                    'httpGet' => [
-                                        'path' => self::normalizeReadinessPath($t['readiness_path'] ?? null),
-                                        'port' => 80
-                                    ],
-                                    'initialDelaySeconds' => 4,
-                                    'periodSeconds' => 5,
-                                    'timeoutSeconds' => 2,
-                                    'failureThreshold' => 3
-                                ]
+                                'readinessProbe' => $readinessProbe
                             ]
                         ]
                     ]
                 ]
             ]
         ];
-        $depRes = $k3s->request('POST', "/apis/apps/v1/namespaces/{$namespace}/deployments", $deploymentPayload);
 
-        // Se o Deployment já existir (409 Conflict), aplica atualização via PATCH (RollingUpdate automático)
-        if (!$depRes['success'] && ($depRes['http_code'] ?? 0) === 409) {
-            $patchPayload = [
-                'spec' => [
-                    'template' => [
-                        'spec' => [
-                            'containers' => [
-                                [
-                                    'name' => 'php-app',
-                                    'image' => $t['versao_imagem'],
-                                    'resources' => [
-                                        'requests' => [
-                                            'cpu' => '50m',
-                                            'memory' => '64Mi'
-                                        ],
-                                        'limits' => [
-                                            'cpu' => $t['limite_cpu'],
-                                            'memory' => $t['limite_memoria']
-                                        ]
-                                    ],
-                                    'readinessProbe' => [
-                                        'httpGet' => [
-                                            'path' => self::normalizeReadinessPath($t['readiness_path'] ?? null),
-                                            'port' => 80
-                                        ],
-                                        'initialDelaySeconds' => 4,
-                                        'periodSeconds' => 5,
-                                        'timeoutSeconds' => 2,
-                                        'failureThreshold' => 3
-                                    ]
-                                ]
-                            ]
-                        ]
-                    ]
-                ]
-            ];
-            $depRes = $k3s->request('PATCH', "/apis/apps/v1/namespaces/{$namespace}/deployments/{$appName}", $patchPayload, 'application/strategic-merge-patch+json');
-        }
-
-        // 4. Cria ou atualiza Service ClusterIP
         $svcPayload = [
             'apiVersion' => 'v1',
             'kind' => 'Service',
@@ -372,6 +322,168 @@ class SaasProvisionerHelper
                 ]
             ]
         ];
+
+        return [
+            'namespace' => $namespacePayload,
+            'secret' => $secretPayload,
+            'deployment' => $deploymentPayload,
+            'service' => $svcPayload,
+            'env_hash' => $envHash,
+            'readiness_probe' => $readinessProbe
+        ];
+    }
+
+    /**
+     * Converte array associativo/sequencial em YAML legível para visualização de manifestos K3s
+     */
+    private static function arrayToYaml($data, int $indent = 0): string
+    {
+        $pad = str_repeat('  ', $indent);
+        $yaml = '';
+        $isList = is_array($data) && array_keys($data) === range(0, count($data) - 1);
+
+        foreach ($data as $key => $value) {
+            if ($isList) {
+                if (is_array($value)) {
+                    $first = true;
+                    foreach ($value as $subKey => $subVal) {
+                        $prefix = $first ? "{$pad}- " : "{$pad}  ";
+                        $first = false;
+                        if (is_array($subVal)) {
+                            $yaml .= "{$prefix}{$subKey}:\n" . self::arrayToYaml($subVal, $indent + 2);
+                        } else {
+                            $yaml .= "{$prefix}{$subKey}: " . self::formatYamlScalar($subVal) . "\n";
+                        }
+                    }
+                } else {
+                    $yaml .= "{$pad}- " . self::formatYamlScalar($value) . "\n";
+                }
+            } else {
+                if (is_array($value)) {
+                    if (empty($value)) {
+                        $yaml .= "{$pad}{$key}: []\n";
+                    } else {
+                        $yaml .= "{$pad}{$key}:\n" . self::arrayToYaml($value, $indent + 1);
+                    }
+                } else {
+                    $yaml .= "{$pad}{$key}: " . self::formatYamlScalar($value) . "\n";
+                }
+            }
+        }
+        return $yaml;
+    }
+
+    private static function formatYamlScalar($value): string
+    {
+        if (is_bool($value)) return $value ? 'true' : 'false';
+        if (is_int($value) || is_float($value)) return (string)$value;
+        $str = (string)$value;
+        if ($str === '' || preg_match('/[:#{}\[\],&*!|>\'"%@`\s]|^(true|false|null|yes|no)$/i', $str)) {
+            return "'" . str_replace("'", "''", $str) . "'";
+        }
+        return $str;
+    }
+
+    /**
+     * Formata os manifestos do tenant como YAML multi-documento (mascarando segredos sensíveis)
+     */
+    public static function formatManifestsYaml(array $manifests, bool $maskSecrets = true): string
+    {
+        $docs = [];
+        foreach (['namespace', 'secret', 'deployment', 'service'] as $part) {
+            if (empty($manifests[$part])) continue;
+            $doc = $manifests[$part];
+            if ($part === 'secret' && $maskSecrets && !empty($doc['stringData'])) {
+                foreach (['DB_PASSWORD', 'APP_MASTER_KEY'] as $sensitiveKey) {
+                    if (!empty($doc['stringData'][$sensitiveKey])) {
+                        $doc['stringData'][$sensitiveKey] = '***';
+                    }
+                }
+            }
+            $docs[] = self::arrayToYaml($doc);
+        }
+        return implode("---\n", $docs);
+    }
+
+    /**
+     * Provisiona a infraestrutura do tenant no cluster K3s (Namespace, Secret, Deployment e Service)
+     */
+    public static function provisionTenant(int $idTenant, $link): array
+    {
+        $idSafe = (int)$idTenant;
+        $q = "SELECT * FROM saas_tenants WHERE id_tenant = '$idSafe' LIMIT 1";
+        $res = DBExecute($link, $q);
+        if (!$res || mysqli_num_rows($res) === 0) {
+            return ['success' => false, 'message' => 'Tenant não encontrado.'];
+        }
+        $t = mysqli_fetch_assoc($res);
+
+        $k3s = new K3sClientHelper();
+        $health = $k3s->checkHealth();
+        if (!$health['healthy']) {
+            return ['success' => false, 'message' => 'Cluster K3s indisponível: ' . ($health['error'] ?? 'Sem conexão')];
+        }
+
+        // Roteamento para serviços especializados de infraestrutura (ex: RustDesk Server)
+        if ($t['slug_instancia'] === 'rustdesk' || strpos($t['versao_imagem'] ?? '', 'rustdesk') !== false) {
+            return self::provisionRustDesk($t, $k3s, $link);
+        }
+
+        $namespace = $t['namespace_k8s'];
+        $appName = "app-{$t['slug_instancia']}";
+        $manifests = self::buildTenantManifests($t);
+
+        // 1. Cria o Namespace no Kubernetes (se ainda não existir)
+        $k3s->createNamespace($namespace);
+
+        // 2. Cria ou atualiza Secret com as variáveis de ambiente do tenant
+        $secretPayload = $manifests['secret'];
+        $secRes = $k3s->request('POST', "/api/v1/namespaces/{$namespace}/secrets", $secretPayload);
+        if (!$secRes['success'] && ($secRes['http_code'] ?? 0) === 409) {
+            $k3s->request('PUT', "/api/v1/namespaces/{$namespace}/secrets/tenant-env", $secretPayload);
+        }
+
+        // 3. Cria ou atualiza Deployment com RollingUpdate Zero-Downtime
+        $deploymentPayload = $manifests['deployment'];
+        $depRes = $k3s->request('POST', "/apis/apps/v1/namespaces/{$namespace}/deployments", $deploymentPayload);
+
+        // Se o Deployment já existir (409 Conflict), aplica atualização via PATCH (RollingUpdate automático)
+        if (!$depRes['success'] && ($depRes['http_code'] ?? 0) === 409) {
+            $patchPayload = [
+                'spec' => [
+                    'template' => [
+                        'metadata' => [
+                            'annotations' => [
+                                'dinovatech.com/env-hash' => $manifests['env_hash']
+                            ]
+                        ],
+                        'spec' => [
+                            'containers' => [
+                                [
+                                    'name' => 'php-app',
+                                    'image' => $t['versao_imagem'],
+                                    'resources' => [
+                                        'requests' => [
+                                            'cpu' => '50m',
+                                            'memory' => '64Mi'
+                                        ],
+                                        'limits' => [
+                                            'cpu' => $t['limite_cpu'],
+                                            'memory' => $t['limite_memoria']
+                                        ]
+                                    ],
+                                    'readinessProbe' => $manifests['readiness_probe']
+                                ]
+                            ]
+                        ]
+                    ]
+                ]
+            ];
+            $depRes = $k3s->request('PATCH', "/apis/apps/v1/namespaces/{$namespace}/deployments/{$appName}", $patchPayload, 'application/strategic-merge-patch+json');
+        }
+
+        // 4. Cria ou atualiza Service ClusterIP
+        $svcPayload = $manifests['service'];
         $svcRes = $k3s->request('POST', "/api/v1/namespaces/{$namespace}/services", $svcPayload);
 
         // 5. Atualiza o status no banco
@@ -809,7 +921,8 @@ class SaasProvisionerHelper
             'rollout_label' => $rolloutLabel,
             'status_pod' => $syncDbStatus,
             'pods' => $pods,
-            'events' => $events
+            'events' => $events,
+            'manifest_yaml' => self::formatManifestsYaml(self::buildTenantManifests($t), true)
         ];
     }
 

@@ -659,6 +659,22 @@ $initialNodes = $k3s->getNodes();
                         <div class="text-xs text-slate-400 text-center py-4 font-sans">Consultando eventos...</div>
                     </div>
                 </div>
+
+                <!-- Seção Manifesto K3s Gerado -->
+                <details class="border border-slate-200 rounded-xl overflow-hidden bg-slate-50">
+                    <summary class="px-4 py-3 cursor-pointer flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-600 hover:bg-slate-100 transition">
+                        <span class="flex items-center gap-1.5">
+                            <span class="material-icons text-sm text-purple-600">code</span>
+                            <span>Manifesto K3s Enviado à API (Namespace, Secret, Deployment &amp; Service)</span>
+                        </span>
+                        <button type="button" onclick="event.preventDefault(); copiarManifestoK3s();" class="inline-flex items-center gap-1 px-2.5 py-1 bg-slate-800 hover:bg-slate-900 text-white rounded text-[11px] font-semibold normal-case">
+                            <span class="material-icons text-xs">content_copy</span> Copiar YAML
+                        </button>
+                    </summary>
+                    <div class="p-3 border-t border-slate-200 bg-slate-950">
+                        <textarea id="modalRolloutManifestYaml" readonly rows="14" class="w-full bg-slate-950 text-emerald-400 font-mono text-[11px] leading-relaxed focus:outline-hidden resize-y"></textarea>
+                    </div>
+                </details>
             </div>
 
             <!-- Footer Modal -->
@@ -943,6 +959,14 @@ $initialNodes = $k3s->getNodes();
             currentRolloutTenantId = null;
         }
 
+        function copiarManifestoK3s() {
+            const txt = $('#modalRolloutManifestYaml').val();
+            if (!txt) return;
+            navigator.clipboard.writeText(txt).then(function() {
+                alert('Manifesto YAML copiado para a área de transferência!');
+            });
+        }
+
         function recarregarModalRollout() {
             if (!currentRolloutTenantId) return;
             const icon = $('#iconRefreshRollout');
@@ -1030,6 +1054,8 @@ $initialNodes = $k3s->getNodes();
                     } else {
                         eventsList.html('<div class="text-xs text-slate-400 text-center py-4 font-sans">Nenhum evento registrado recentemente neste namespace.</div>');
                     }
+
+                    $('#modalRolloutManifestYaml').val(d.manifest_yaml || '');
                 } else {
                     alert('Erro ao carregar detalhes: ' + (res.message || 'Sem resposta.'));
                 }
