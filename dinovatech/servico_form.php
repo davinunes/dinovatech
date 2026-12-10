@@ -169,10 +169,14 @@ if ($id_servico) {
                                     </div>
                                     <span class="text-[11px] font-semibold text-purple-700 bg-purple-100 px-2 py-0.5 rounded">Multi-Tenant Container</span>
                                 </div>
-                                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+                                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
                                     <div>
                                         <label for="saas_default_image" class="block text-xs font-semibold text-gray-700 mb-1">Imagem Docker Base</label>
                                         <input type="text" name="saas_default_image" id="saas_default_image" value="<?= htmlspecialchars($servico['saas_default_image'] ?? 'dinovatech:latest') ?>" class="w-full p-2.5 text-xs font-mono border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500">
+                                    </div>
+                                    <div>
+                                        <label for="saas_default_readiness_path" class="block text-xs font-semibold text-gray-700 mb-1">Path Readiness Probe</label>
+                                        <input type="text" name="saas_default_readiness_path" id="saas_default_readiness_path" value="<?= htmlspecialchars($servico['saas_default_readiness_path'] ?? '/dinovatech/login.php') ?>" placeholder="/dinovatech/login.php" class="w-full p-2.5 text-xs font-mono border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500">
                                     </div>
                                     <div>
                                         <label for="saas_default_memory" class="block text-xs font-semibold text-gray-700 mb-1">Limite de Memória RAM</label>

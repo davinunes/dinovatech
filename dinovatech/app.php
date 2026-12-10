@@ -1750,13 +1750,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' || $_SERVER['REQUEST_METHOD'] === 'GET
                 // Suporte a SaaS Multi-Tenant K3s
                 $tipo_servico = (isset($_POST['tipo_servico']) && $_POST['tipo_servico'] === 'SAAS_INSTANCE') ? 'SAAS_INSTANCE' : 'PADRAO';
                 $saas_default_image = mysqli_real_escape_string($link, !empty($_POST['saas_default_image']) ? trim($_POST['saas_default_image']) : 'dinovatech:latest');
+                $saas_default_readiness_path = mysqli_real_escape_string($link, !empty($_POST['saas_default_readiness_path']) ? '/' . ltrim(trim($_POST['saas_default_readiness_path']), '/') : '/dinovatech/login.php');
                 $saas_default_memory = mysqli_real_escape_string($link, !empty($_POST['saas_default_memory']) ? trim($_POST['saas_default_memory']) : '128Mi');
                 $saas_default_cpu = mysqli_real_escape_string($link, !empty($_POST['saas_default_cpu']) ? trim($_POST['saas_default_cpu']) : '250m');
 
                 $query = "INSERT INTO Servicos 
-                          (nome_servico, valor_sugerido, ativo, item_lista_servico, codigo_tributacao_nacional, codigo_cnae, codigo_tributacao_municipio, codigo_nbs, aliquota_iss, tributacao_issqn, iss_retido, cst_ibs_cbs, classificacao_trib_ibs_cbs, indicador_operacao, descricao_nfse_padrao, descricao_fiscal, disponivel_clinica, disponivel_banho, duracao_minutos, icone_servico, imagem_url, tipo_servico, saas_default_image, saas_default_memory, saas_default_cpu) 
+                          (nome_servico, valor_sugerido, ativo, item_lista_servico, codigo_tributacao_nacional, codigo_cnae, codigo_tributacao_municipio, codigo_nbs, aliquota_iss, tributacao_issqn, iss_retido, cst_ibs_cbs, classificacao_trib_ibs_cbs, indicador_operacao, descricao_nfse_padrao, descricao_fiscal, disponivel_clinica, disponivel_banho, duracao_minutos, icone_servico, imagem_url, tipo_servico, saas_default_image, saas_default_readiness_path, saas_default_memory, saas_default_cpu) 
                           VALUES 
-                          ('$nome_servico', '$valor_sugerido', '$ativo', '$item_lista_servico', '$codigo_tributacao_nacional', '$codigo_cnae', '$codigo_tributacao_municipio', '$codigo_nbs', '$aliquota_iss', '$tributacao_issqn', '$iss_retido', '$cst_ibs_cbs', '$classificacao_trib_ibs_cbs', '$indicador_operacao', '$descricao_nfse_padrao', '$descricao_fiscal', '$disponivel_clinica', '$disponivel_banho', '$duracao_minutos', '$icone_servico', '$imagem_url', '$tipo_servico', '$saas_default_image', '$saas_default_memory', '$saas_default_cpu')";
+                          ('$nome_servico', '$valor_sugerido', '$ativo', '$item_lista_servico', '$codigo_tributacao_nacional', '$codigo_cnae', '$codigo_tributacao_municipio', '$codigo_nbs', '$aliquota_iss', '$tributacao_issqn', '$iss_retido', '$cst_ibs_cbs', '$classificacao_trib_ibs_cbs', '$indicador_operacao', '$descricao_nfse_padrao', '$descricao_fiscal', '$disponivel_clinica', '$disponivel_banho', '$duracao_minutos', '$icone_servico', '$imagem_url', '$tipo_servico', '$saas_default_image', '$saas_default_readiness_path', '$saas_default_memory', '$saas_default_cpu')";
 
                 $result = DBExecute($link, $query);
 
@@ -1878,6 +1879,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' || $_SERVER['REQUEST_METHOD'] === 'GET
                 // Suporte a SaaS Multi-Tenant K3s
                 $tipo_servico = (isset($_POST['tipo_servico']) && $_POST['tipo_servico'] === 'SAAS_INSTANCE') ? 'SAAS_INSTANCE' : 'PADRAO';
                 $saas_default_image = mysqli_real_escape_string($link, !empty($_POST['saas_default_image']) ? trim($_POST['saas_default_image']) : 'dinovatech:latest');
+                $saas_default_readiness_path = mysqli_real_escape_string($link, !empty($_POST['saas_default_readiness_path']) ? '/' . ltrim(trim($_POST['saas_default_readiness_path']), '/') : '/dinovatech/login.php');
                 $saas_default_memory = mysqli_real_escape_string($link, !empty($_POST['saas_default_memory']) ? trim($_POST['saas_default_memory']) : '128Mi');
                 $saas_default_cpu = mysqli_real_escape_string($link, !empty($_POST['saas_default_cpu']) ? trim($_POST['saas_default_cpu']) : '250m');
 
@@ -1905,6 +1907,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' || $_SERVER['REQUEST_METHOD'] === 'GET
                             imagem_url = '$imagem_url',
                             tipo_servico = '$tipo_servico',
                             saas_default_image = '$saas_default_image',
+                            saas_default_readiness_path = '$saas_default_readiness_path',
                             saas_default_memory = '$saas_default_memory',
                             saas_default_cpu = '$saas_default_cpu'
                           WHERE id_servico = '$id_servico'";
@@ -2387,6 +2390,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' || $_SERVER['REQUEST_METHOD'] === 'GET
                                 'app_master_key' => $_POST['saas_app_master_key'] ?? '',
                                 'custom_envs' => $_POST['saas_custom_envs'] ?? '',
                                 'versao_imagem' => $_POST['saas_versao_imagem'] ?? 'dinovatech:latest',
+                                'readiness_path' => $_POST['saas_readiness_path'] ?? '/dinovatech/login.php',
                                 'limite_memoria' => $_POST['saas_limite_memoria'] ?? '128Mi',
                                 'limite_cpu' => $_POST['saas_limite_cpu'] ?? '250m'
                             ],
@@ -2524,6 +2528,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' || $_SERVER['REQUEST_METHOD'] === 'GET
                                 'app_master_key' => $_POST['saas_app_master_key'] ?? '',
                                 'custom_envs' => $_POST['saas_custom_envs'] ?? '',
                                 'versao_imagem' => $_POST['saas_versao_imagem'] ?? 'dinovatech:latest',
+                                'readiness_path' => $_POST['saas_readiness_path'] ?? '/dinovatech/login.php',
                                 'limite_memoria' => $_POST['saas_limite_memoria'] ?? '128Mi',
                                 'limite_cpu' => $_POST['saas_limite_cpu'] ?? '250m'
                             ],
@@ -2565,11 +2570,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' || $_SERVER['REQUEST_METHOD'] === 'GET
         case 'saas_update_image':
             $id_tenant = (int)($_POST['id_tenant'] ?? 0);
             $new_image = trim($_POST['new_image'] ?? '');
+            $readiness_path = isset($_POST['readiness_path']) ? trim($_POST['readiness_path']) : null;
             if ($id_tenant <= 0 || empty($new_image)) {
                 $response['message'] = "ID do tenant e nova imagem são obrigatórios.";
             } else {
                 require_once __DIR__ . '/helpers/SaasProvisionerHelper.php';
-                $upRes = SaasProvisionerHelper::updateTenantImage($id_tenant, $new_image, $link);
+                $upRes = SaasProvisionerHelper::updateTenantImage($id_tenant, $new_image, $link, $readiness_path);
                 $response['success'] = $upRes['success'];
                 $response['message'] = $upRes['message'];
             }

@@ -27,6 +27,18 @@ class SaasProvisionerHelper
     }
 
     /**
+     * Normaliza o path HTTP do readinessProbe (garante barra inicial e fallback padrão)
+     */
+    public static function normalizeReadinessPath(?string $path): string
+    {
+        $clean = trim((string)$path);
+        if ($clean === '') {
+            return '/dinovatech/login.php';
+        }
+        return '/' . ltrim($clean, '/');
+    }
+
+    /**
      * Gera credenciais padrão sugeridas para um novo tenant
      */
     public static function generateTenantDefaults(string $clienteNome, ?string $dominioBase = null): array
@@ -51,6 +63,7 @@ class SaasProvisionerHelper
             'app_master_key' => $randomMasterKey,
             'custom_envs' => "",
             'versao_imagem' => defined('K3S_DEFAULT_IMAGE') ? K3S_DEFAULT_IMAGE : 'dinovatech:latest',
+            'readiness_path' => '/dinovatech/login.php',
             'limite_memoria' => '128Mi',
             'limite_cpu' => '250m'
         ];
@@ -96,6 +109,7 @@ class SaasProvisionerHelper
         $customEnvs = mysqli_real_escape_string($link, trim($data['custom_envs'] ?? ''));
 
         $imagem = mysqli_real_escape_string($link, trim($data['versao_imagem'] ?? 'dinovatech:latest'));
+        $readinessPath = mysqli_real_escape_string($link, self::normalizeReadinessPath($data['readiness_path'] ?? null));
         $memoria = mysqli_real_escape_string($link, trim($data['limite_memoria'] ?? '128Mi'));
         $cpu = mysqli_real_escape_string($link, trim($data['limite_cpu'] ?? '250m'));
 
@@ -119,6 +133,7 @@ class SaasProvisionerHelper
                     app_master_key = '$appMasterKey',
                     custom_envs = " . (!empty($customEnvs) ? "'$customEnvs'" : "NULL") . ",
                     versao_imagem = '$imagem',
+                    readiness_path = '$readinessPath',
                     limite_memoria = '$memoria',
                     limite_cpu = '$cpu'
                   WHERE id_tenant = '$idTenant'";
@@ -130,9 +145,9 @@ class SaasProvisionerHelper
             ];
         } else {
             $q = "INSERT INTO saas_tenants 
-                  (id_recorrencia, id_cliente, slug_instancia, subdominio, dominio_customizado, namespace_k8s, db_name, db_user, db_password, db_host, db_port, app_mode_vet, app_master_key, custom_envs, versao_imagem, limite_memoria, limite_cpu, status_pod)
+                  (id_recorrencia, id_cliente, slug_instancia, subdominio, dominio_customizado, namespace_k8s, db_name, db_user, db_password, db_host, db_port, app_mode_vet, app_master_key, custom_envs, versao_imagem, readiness_path, limite_memoria, limite_cpu, status_pod)
                   VALUES 
-                  ('$idRecorrencia', '$idCliente', '$slug', '$subdominio', " . (!empty($dominioCustom) ? "'$dominioCustom'" : "NULL") . ", '$namespace', '$dbName', '$dbUser', '$dbPass', " . (!empty($dbHost) ? "'$dbHost'" : "NULL") . ", '$dbPort', '$appModeVet', '$appMasterKey', " . (!empty($customEnvs) ? "'$customEnvs'" : "NULL") . ", '$imagem', '$memoria', '$cpu', 'PENDING')";
+                  ('$idRecorrencia', '$idCliente', '$slug', '$subdominio', " . (!empty($dominioCustom) ? "'$dominioCustom'" : "NULL") . ", '$namespace', '$dbName', '$dbUser', '$dbPass', " . (!empty($dbHost) ? "'$dbHost'" : "NULL") . ", '$dbPort', '$appModeVet', '$appMasterKey', " . (!empty($customEnvs) ? "'$customEnvs'" : "NULL") . ", '$imagem', '$readinessPath', '$memoria', '$cpu', 'PENDING')";
             $res = DBExecute($link, $q);
             return [
                 'success' => (bool)$res,
@@ -275,7 +290,7 @@ class SaasProvisionerHelper
                                 ],
                                 'readinessProbe' => [
                                     'httpGet' => [
-                                        'path' => '/dinovatech/login.php',
+                                        'path' => self::normalizeReadinessPath($t['readiness_path'] ?? null),
                                         'port' => 80
                                     ],
                                     'initialDelaySeconds' => 4,
@@ -310,6 +325,16 @@ class SaasProvisionerHelper
                                             'cpu' => $t['limite_cpu'],
                                             'memory' => $t['limite_memoria']
                                         ]
+                                    ],
+                                    'readinessProbe' => [
+                                        'httpGet' => [
+                                            'path' => self::normalizeReadinessPath($t['readiness_path'] ?? null),
+                                            'port' => 80
+                                        ],
+                                        'initialDelaySeconds' => 4,
+                                        'periodSeconds' => 5,
+                                        'timeoutSeconds' => 2,
+                                        'failureThreshold' => 3
                                     ]
                                 ]
                             ]
@@ -362,9 +387,9 @@ class SaasProvisionerHelper
     }
 
     /**
-     * Atualiza a tag da imagem Docker do tenant disparando RollingUpdate Zero-Downtime
+     * Atualiza a tag da imagem Docker (e opcionalmente o readinessPath) do tenant disparando RollingUpdate Zero-Downtime
      */
-    public static function updateTenantImage(int $idTenant, string $newImage, $link): array
+    public static function updateTenantImage(int $idTenant, string $newImage, $link, ?string $readinessPath = null): array
     {
         $idSafe = (int)$idTenant;
         $newImageSafe = trim($newImage);
@@ -383,17 +408,32 @@ class SaasProvisionerHelper
         $namespace = $t['namespace_k8s'];
         $appName = "app-{$t['slug_instancia']}";
 
+        $containerPatch = [
+            'name' => 'php-app',
+            'image' => $newImageSafe
+        ];
+
+        $normalizedReadiness = null;
+        if ($readinessPath !== null && trim($readinessPath) !== '') {
+            $normalizedReadiness = self::normalizeReadinessPath($readinessPath);
+            $containerPatch['readinessProbe'] = [
+                'httpGet' => [
+                    'path' => $normalizedReadiness,
+                    'port' => 80
+                ],
+                'initialDelaySeconds' => 4,
+                'periodSeconds' => 5,
+                'timeoutSeconds' => 2,
+                'failureThreshold' => 3
+            ];
+        }
+
         // Envia Strategic Merge Patch para o Kubernetes atualizar a imagem
         $patchPayload = [
             'spec' => [
                 'template' => [
                     'spec' => [
-                        'containers' => [
-                            [
-                                'name' => 'php-app',
-                                'image' => $newImageSafe
-                            ]
-                        ]
+                        'containers' => [$containerPatch]
                     ]
                 ]
             ]
@@ -403,7 +443,12 @@ class SaasProvisionerHelper
 
         if ($patchRes['success']) {
             $imgEsc = mysqli_real_escape_string($link, $newImageSafe);
-            DBExecute($link, "UPDATE saas_tenants SET versao_imagem = '$imgEsc', status_pod = 'RUNNING' WHERE id_tenant = '$idSafe'");
+            $readinessSql = '';
+            if ($normalizedReadiness !== null) {
+                $readinessEsc = mysqli_real_escape_string($link, $normalizedReadiness);
+                $readinessSql = ", readiness_path = '$readinessEsc'";
+            }
+            DBExecute($link, "UPDATE saas_tenants SET versao_imagem = '$imgEsc'{$readinessSql}, status_pod = 'RUNNING' WHERE id_tenant = '$idSafe'");
             return [
                 'success' => true,
                 'message' => "RollingUpdate iniciado com sucesso para a versão {$newImageSafe}! O K3s manterá o pod atual ativo até o novo estar pronto."

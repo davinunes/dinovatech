@@ -57,7 +57,7 @@ $currentMotivoCortesia = $contrato['motivo_cortesia'] ?? '';
 $servicos = [];
 $current_servico_id = $contrato['id_servico'] ?? 0;
 $filtro_servicos = "(ativo = 1 OR ativo IS NULL" . ($current_servico_id ? " OR id_servico = '$current_servico_id'" : "") . ")";
-$query_servicos = "SELECT id_servico, nome_servico, valor_sugerido, COALESCE(ativo, 1) as ativo, COALESCE(tipo_servico, 'PADRAO') as tipo_servico, saas_default_image, saas_default_memory, saas_default_cpu FROM Servicos WHERE $filtro_servicos ORDER BY nome_servico ASC";
+$query_servicos = "SELECT id_servico, nome_servico, valor_sugerido, COALESCE(ativo, 1) as ativo, COALESCE(tipo_servico, 'PADRAO') as tipo_servico, saas_default_image, saas_default_readiness_path, saas_default_memory, saas_default_cpu FROM Servicos WHERE $filtro_servicos ORDER BY nome_servico ASC";
 $result_servicos = DBExecute($link, $query_servicos);
 if ($result_servicos) {
     while ($row = mysqli_fetch_assoc($result_servicos))
@@ -206,6 +206,7 @@ DBClose($link);
                                                 data-valor="<?= $s['valor_sugerido'] ?>"
                                                 data-tipo="<?= $s['tipo_servico'] ?? 'PADRAO' ?>"
                                                 data-image="<?= htmlspecialchars($s['saas_default_image'] ?? 'dinovatech:latest') ?>"
+                                                data-readiness="<?= htmlspecialchars($s['saas_default_readiness_path'] ?? '/dinovatech/login.php') ?>"
                                                 data-memory="<?= htmlspecialchars($s['saas_default_memory'] ?? '128Mi') ?>"
                                                 data-cpu="<?= htmlspecialchars($s['saas_default_cpu'] ?? '250m') ?>"
                                                 <?= ($contrato['id_servico'] ?? '') == $s['id_servico'] ? 'selected' : '' ?>>
@@ -507,6 +508,17 @@ DBClose($link);
                                                         class="w-full p-2.5 text-xs font-mono border border-gray-300 rounded-lg">
                                                 </div>
                                             </div>
+                                        </div>
+
+                                        <div>
+                                            <label for="saas_readiness_path" class="block text-xs font-bold text-gray-700 mb-1">
+                                                Path do Readiness Probe (Healthcheck K3s)
+                                            </label>
+                                            <input type="text" id="saas_readiness_path" name="saas_readiness_path"
+                                                value="<?= htmlspecialchars($saas_tenant['readiness_path'] ?? '/dinovatech/login.php') ?>"
+                                                placeholder="Ex: /dinovatech/login.php ou /health"
+                                                class="w-full p-2.5 text-xs font-mono border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500">
+                                            <span class="text-[10px] text-gray-500">Caminho HTTP (porta 80) que o K3s consulta para considerar o Pod pronto (Ready). Altere caso utilize uma imagem diferente do Dinovatech.</span>
                                         </div>
 
                                         <!-- Banco de Dados Isolado -->
@@ -1487,6 +1499,7 @@ DBClose($link);
                     gerarSlugDoCliente();
                 }
                 if (opt.data('image') && !$('#saas_versao_imagem').val()) $('#saas_versao_imagem').val(opt.data('image'));
+                if (opt.data('readiness') && !$('#saas_readiness_path').val()) $('#saas_readiness_path').val(opt.data('readiness'));
                 if (opt.data('memory') && !$('#saas_limite_memoria').val()) $('#saas_limite_memoria').val(opt.data('memory'));
                 if (opt.data('cpu') && !$('#saas_limite_cpu').val()) $('#saas_limite_cpu').val(opt.data('cpu'));
             } else {

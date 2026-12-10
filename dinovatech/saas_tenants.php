@@ -318,6 +318,9 @@ $initialNodes = $k3s->getNodes();
                                                     <span class="material-icons text-[11px] text-purple-600">tag</span>
                                                     <span id="img-tag-<?= $t['id_tenant'] ?>" class="truncate"><?= htmlspecialchars($t['versao_imagem']) ?></span>
                                                 </div>
+                                                <div class="text-[10px] text-slate-400 font-mono max-w-[200px] truncate" title="Path do Readiness Probe: <?= htmlspecialchars($t['readiness_path'] ?? '/dinovatech/login.php') ?>">
+                                                    Probe: <?= htmlspecialchars($t['readiness_path'] ?? '/dinovatech/login.php') ?>
+                                                </div>
                                                 <div id="rollout-badge-<?= $t['id_tenant'] ?>" class="text-[10px] text-slate-500 font-medium flex items-center gap-1">
                                                     <span class="w-1.5 h-1.5 rounded-full bg-slate-300"></span>
                                                     <span>Aguardando sync...</span>
@@ -374,7 +377,7 @@ $initialNodes = $k3s->getNodes();
                                                 </span>
 
                                                 <!-- Atualizar Versão (RollingUpdate) -->
-                                                <button type="button" onclick="abrirModalUpdate(<?= $t['id_tenant'] ?>, '<?= htmlspecialchars(addslashes($t['nome_cliente'] ?? '')) ?>', '<?= htmlspecialchars(addslashes($t['versao_imagem'])) ?>')" class="p-1.5 text-indigo-600 hover:bg-indigo-50 rounded-lg transition" title="Atualizar Versão (RollingUpdate)">
+                                                <button type="button" onclick="abrirModalUpdate(<?= $t['id_tenant'] ?>, '<?= htmlspecialchars(addslashes($t['nome_cliente'] ?? '')) ?>', '<?= htmlspecialchars(addslashes($t['versao_imagem'])) ?>', '<?= htmlspecialchars(addslashes($t['readiness_path'] ?? '/dinovatech/login.php')) ?>')" class="p-1.5 text-indigo-600 hover:bg-indigo-50 rounded-lg transition" title="Atualizar Versão (RollingUpdate)">
                                                     <span class="material-icons text-base">upgrade</span>
                                                 </button>
 
@@ -511,9 +514,13 @@ $initialNodes = $k3s->getNodes();
                 <div>
                     <label for="modal_new_image" class="block text-xs font-semibold text-slate-700 mb-1">Nova Imagem Docker / Tag</label>
                     <input type="text" id="modal_new_image" name="new_image" required placeholder="ex: dinovatech:v1.2.0" class="w-full p-2.5 text-xs font-mono border border-slate-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:outline-hidden">
+                </div>
+                <div>
+                    <label for="modal_readiness_path" class="block text-xs font-semibold text-slate-700 mb-1">Path do Readiness Probe (Healthcheck K3s)</label>
+                    <input type="text" id="modal_readiness_path" name="readiness_path" required placeholder="ex: /dinovatech/login.php ou /health" class="w-full p-2.5 text-xs font-mono border border-slate-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:outline-hidden">
                     <p class="text-[11px] text-slate-500 mt-1.5 flex items-center gap-1">
                         <span class="material-icons text-xs text-purple-600">info</span>
-                        <span>O K3s subirá o novo pod primeiro. O pod antigo só morrerá quando o novo estiver 100% pronto (Zero-Downtime).</span>
+                        <span>O K3s subirá o novo pod primeiro. O pod antigo só morrerá quando o novo responder 200 OK neste path (Zero-Downtime).</span>
                     </p>
                 </div>
                 <div class="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
@@ -839,10 +846,11 @@ $initialNodes = $k3s->getNodes();
             });
         }
 
-        function abrirModalUpdate(idTenant, cliente, imagemAtual) {
+        function abrirModalUpdate(idTenant, cliente, imagemAtual, readinessPath) {
             $('#modal_id_tenant').val(idTenant);
             $('#modal_tenant_cliente').text(cliente);
             $('#modal_new_image').val(imagemAtual);
+            $('#modal_readiness_path').val(readinessPath || '/dinovatech/login.php');
             $('#modalUpdate').removeClass('hidden');
         }
 
@@ -854,12 +862,13 @@ $initialNodes = $k3s->getNodes();
             e.preventDefault();
             const idTenant = $('#modal_id_tenant').val();
             const newImage = $('#modal_new_image').val().trim();
+            const readinessPath = $('#modal_readiness_path').val().trim();
             const btn = $('#btnConfirmarUpdate');
             const orig = btn.html();
 
             btn.prop('disabled', true).html('<span class="material-icons text-xs animate-spin">sync</span> Disparando...');
 
-            $.post('app.php', { action: 'saas_update_image', id_tenant: idTenant, new_image: newImage }, function(res) {
+            $.post('app.php', { action: 'saas_update_image', id_tenant: idTenant, new_image: newImage, readiness_path: readinessPath }, function(res) {
                 btn.prop('disabled', false).html(orig);
                 if (res.success) {
                     alert(res.message);
