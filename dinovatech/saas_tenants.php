@@ -386,6 +386,11 @@ $initialNodes = $k3s->getNodes();
                                                     <?php endif; ?>
                                                 </span>
 
+                                                <!-- Forçar Pull & Reiniciar Pod -->
+                                                <button type="button" onclick="forcarPullReiniciar(<?= $t['id_tenant'] ?>, '<?= htmlspecialchars(addslashes($t['nome_cliente'] ?? '')) ?>')" class="p-1.5 text-emerald-600 hover:bg-emerald-50 rounded-lg transition" title="Forçar Pull da Imagem &amp; Reiniciar Pod (RollingUpdate)">
+                                                    <span class="material-icons text-base">cloud_download</span>
+                                                </button>
+
                                                 <!-- Atualizar Versão (RollingUpdate) -->
                                                 <button type="button" onclick="abrirModalUpdate(<?= $t['id_tenant'] ?>, '<?= htmlspecialchars(addslashes($t['nome_cliente'] ?? '')) ?>', '<?= htmlspecialchars(addslashes($t['versao_imagem'])) ?>', '<?= htmlspecialchars(addslashes($t['readiness_path'] ?? '/dinovatech/login.php')) ?>')" class="p-1.5 text-indigo-600 hover:bg-indigo-50 rounded-lg transition" title="Atualizar Versão (RollingUpdate)">
                                                     <span class="material-icons text-base">upgrade</span>
@@ -871,6 +876,20 @@ $initialNodes = $k3s->getNodes();
                 }
             }, 'json').fail(function() {
                 alert('Falha de conexão ao alterar estado do pod.');
+            });
+        }
+
+        function forcarPullReiniciar(idTenant, cliente) {
+            if (!confirm(`Deseja forçar novo pull da imagem e reiniciar o Pod de "${cliente}" via RollingUpdate?`)) return;
+            $.post('app.php', { action: 'saas_force_pull_restart', id_tenant: idTenant }, function(res) {
+                if (res.success) {
+                    alert(res.message);
+                    sincronizarStatusAoVivo();
+                } else {
+                    alert('Erro: ' + (res.message || 'Falha ao reiniciar Pod.'));
+                }
+            }, 'json').fail(function() {
+                alert('Erro de comunicação ao solicitar pull/reinício do Pod.');
             });
         }
 

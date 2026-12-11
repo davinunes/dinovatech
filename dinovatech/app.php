@@ -2581,6 +2581,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' || $_SERVER['REQUEST_METHOD'] === 'GET
             }
             break;
 
+        case 'saas_force_pull_restart':
+            $id_tenant = (int)($_POST['id_tenant'] ?? 0);
+            if ($id_tenant <= 0) {
+                $response['message'] = "ID do tenant inválido.";
+            } else {
+                require_once __DIR__ . '/helpers/SaasProvisionerHelper.php';
+                $rstRes = SaasProvisionerHelper::forcePullRestartTenant($id_tenant, $link);
+                $response['success'] = $rstRes['success'];
+                $response['message'] = $rstRes['message'];
+            }
+            break;
+
         case 'saas_get_pod_logs':
             $id_tenant = (int)($_POST['id_tenant'] ?? 0);
             $lines = isset($_POST['lines']) ? (int)$_POST['lines'] : 80;

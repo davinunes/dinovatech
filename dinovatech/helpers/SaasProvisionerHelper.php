@@ -158,6 +158,20 @@ class SaasProvisionerHelper
     }
 
     /**
+     * Define imagePullPolicy: 'Always' para tags :latest (ou sem tag) e 'IfNotPresent' para tags fixas
+     */
+    public static function resolveImagePullPolicy(string $image): string
+    {
+        $img = trim($image);
+        $lastSlash = strrpos($img, '/');
+        $afterSlash = ($lastSlash !== false) ? substr($img, $lastSlash + 1) : $img;
+        if (strpos($afterSlash, ':') === false || substr($afterSlash, -7) === ':latest') {
+            return 'Always';
+        }
+        return 'IfNotPresent';
+    }
+
+    /**
      * Constrói os payloads (manifestos Kubernetes) exatos enviados à API REST do K3s para um tenant
      */
     public static function buildTenantManifests(array $t): array
@@ -276,7 +290,7 @@ class SaasProvisionerHelper
                             [
                                 'name' => 'php-app',
                                 'image' => $t['versao_imagem'],
-                                'imagePullPolicy' => 'IfNotPresent',
+                                'imagePullPolicy' => self::resolveImagePullPolicy($t['versao_imagem']),
                                 'ports' => [
                                     ['containerPort' => 80]
                                 ],
@@ -462,6 +476,7 @@ class SaasProvisionerHelper
                                 [
                                     'name' => 'php-app',
                                     'image' => $t['versao_imagem'],
+                                    'imagePullPolicy' => self::resolveImagePullPolicy($t['versao_imagem']),
                                     'resources' => [
                                         'requests' => [
                                             'cpu' => '50m',
@@ -697,7 +712,8 @@ class SaasProvisionerHelper
 
         $containerPatch = [
             'name' => 'php-app',
-            'image' => $newImageSafe
+            'image' => $newImageSafe,
+            'imagePullPolicy' => self::resolveImagePullPolicy($newImageSafe)
         ];
 
         $normalizedReadiness = null;
@@ -716,13 +732,21 @@ class SaasProvisionerHelper
         }
 
         // Envia Strategic Merge Patch para o Kubernetes atualizar a imagem
+        $templatePatch = [
+            'spec' => [
+                'containers' => [$containerPatch]
+            ]
+        ];
+        if ($newImageSafe === ($t['versao_imagem'] ?? '')) {
+            $templatePatch['metadata'] = [
+                'annotations' => [
+                    'kubectl.kubernetes.io/restartedAt' => gmdate('Y-m-d\TH:i:s\Z')
+                ]
+            ];
+        }
         $patchPayload = [
             'spec' => [
-                'template' => [
-                    'spec' => [
-                        'containers' => [$containerPatch]
-                    ]
-                ]
+                'template' => $templatePatch
             ]
         ];
 
@@ -745,6 +769,60 @@ class SaasProvisionerHelper
         return [
             'success' => false,
             'message' => 'Falha ao atualizar imagem no cluster: ' . ($patchRes['error'] ?? '')
+        ];
+    }
+
+    /**
+     * Força novo pull da imagem (imagePullPolicy: Always) e reinicia o Pod via RollingUpdate
+     */
+    public static function forcePullRestartTenant(int $idTenant, $link): array
+    {
+        $idSafe = (int)$idTenant;
+        $q = "SELECT * FROM saas_tenants WHERE id_tenant = '$idSafe' LIMIT 1";
+        $res = DBExecute($link, $q);
+        if (!$res || mysqli_num_rows($res) === 0) {
+            return ['success' => false, 'message' => 'Tenant não encontrado.'];
+        }
+        $t = mysqli_fetch_assoc($res);
+
+        $k3s = new K3sClientHelper();
+        $namespace = $t['namespace_k8s'];
+        $appName = "app-{$t['slug_instancia']}";
+
+        $patchPayload = [
+            'spec' => [
+                'template' => [
+                    'metadata' => [
+                        'annotations' => [
+                            'kubectl.kubernetes.io/restartedAt' => gmdate('Y-m-d\TH:i:s\Z')
+                        ]
+                    ],
+                    'spec' => [
+                        'containers' => [
+                            [
+                                'name' => 'php-app',
+                                'image' => $t['versao_imagem'],
+                                'imagePullPolicy' => 'Always'
+                            ]
+                        ]
+                    ]
+                ]
+            ]
+        ];
+
+        $patchRes = $k3s->request('PATCH', "/apis/apps/v1/namespaces/{$namespace}/deployments/{$appName}", $patchPayload, 'application/strategic-merge-patch+json');
+
+        if ($patchRes['success']) {
+            DBExecute($link, "UPDATE saas_tenants SET status_pod = 'RUNNING' WHERE id_tenant = '$idSafe'");
+            return [
+                'success' => true,
+                'message' => "Pull forçado e RollingUpdate iniciados para {$t['versao_imagem']}! O K3s baixará a imagem atualizada e substituirá o Pod sem downtime."
+            ];
+        }
+
+        return [
+            'success' => false,
+            'message' => 'Falha ao reiniciar Pod no cluster: ' . ($patchRes['error'] ?? 'Erro desconhecido')
         ];
     }
 
