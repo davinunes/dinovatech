@@ -535,6 +535,10 @@ class SaasProvisionerHelper
 
         // Se o Deployment já existir (409 Conflict), aplica atualização via PATCH (RollingUpdate automático)
         if (!$depRes['success'] && ($depRes['http_code'] ?? 0) === 409) {
+            $patchStrategy = $manifests['deployment']['spec']['strategy'];
+            if (($patchStrategy['type'] ?? '') === 'Recreate') {
+                $patchStrategy['rollingUpdate'] = null;
+            }
             $patchContainer = [
                 'name' => 'php-app',
                 'image' => $t['versao_imagem'],
@@ -554,7 +558,7 @@ class SaasProvisionerHelper
             ];
             $patchPayload = [
                 'spec' => [
-                    'strategy' => $manifests['deployment']['spec']['strategy'],
+                    'strategy' => $patchStrategy,
                     'template' => [
                         'metadata' => [
                             'annotations' => [
