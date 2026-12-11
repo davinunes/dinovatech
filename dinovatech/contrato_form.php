@@ -521,6 +521,30 @@ DBClose($link);
                                             <span class="text-[10px] text-gray-500">Caminho HTTP (porta 80) que o K3s consulta para considerar o Pod pronto (Ready). Altere caso utilize uma imagem diferente do Dinovatech.</span>
                                         </div>
 
+                                        <!-- Volume Persistente (PVC / hostPath) -->
+                                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+                                            <div>
+                                                <label for="saas_volume_mount_path" class="block text-xs font-bold text-gray-700 mb-1">
+                                                    Volume Mount Path no Container (Opcional)
+                                                </label>
+                                                <input type="text" id="saas_volume_mount_path" name="saas_volume_mount_path"
+                                                    value="<?= htmlspecialchars($saas_tenant['volume_mount_path'] ?? '') ?>"
+                                                    placeholder="Ex: /data ou /data/dude-dinovatech"
+                                                    class="w-full p-2.5 text-xs font-mono border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500">
+                                                <span class="text-[10px] text-gray-500">Se preenchido, monta armazenamento persistente no container. Vazio = Pod stateless (efêmero).</span>
+                                            </div>
+                                            <div>
+                                                <label for="saas_volume_host_path" class="block text-xs font-bold text-gray-700 mb-1">
+                                                    Host Path no Servidor K3s (Opcional)
+                                                </label>
+                                                <input type="text" id="saas_volume_host_path" name="saas_volume_host_path"
+                                                    value="<?= htmlspecialchars($saas_tenant['volume_host_path'] ?? '') ?>"
+                                                    placeholder="Ex: /data/dude-dinovatech (vazio = cria PVC local-path 1Gi)"
+                                                    class="w-full p-2.5 text-xs font-mono border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500">
+                                                <span class="text-[10px] text-gray-500">Deixe vazio para usar PVC automático (<code>local-path</code>) ou informe uma pasta do nó K3s.</span>
+                                            </div>
+                                        </div>
+
                                         <!-- Banco de Dados Isolado -->
                                         <div class="pt-3 border-t border-purple-200/60">
                                             <div class="flex items-center justify-between mb-2">

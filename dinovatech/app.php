@@ -2391,6 +2391,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' || $_SERVER['REQUEST_METHOD'] === 'GET
                                 'custom_envs' => $_POST['saas_custom_envs'] ?? '',
                                 'versao_imagem' => $_POST['saas_versao_imagem'] ?? 'dinovatech:latest',
                                 'readiness_path' => $_POST['saas_readiness_path'] ?? '/dinovatech/login.php',
+                                'volume_mount_path' => $_POST['saas_volume_mount_path'] ?? '',
+                                'volume_host_path' => $_POST['saas_volume_host_path'] ?? '',
                                 'limite_memoria' => $_POST['saas_limite_memoria'] ?? '128Mi',
                                 'limite_cpu' => $_POST['saas_limite_cpu'] ?? '250m'
                             ],
@@ -2529,6 +2531,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' || $_SERVER['REQUEST_METHOD'] === 'GET
                                 'custom_envs' => $_POST['saas_custom_envs'] ?? '',
                                 'versao_imagem' => $_POST['saas_versao_imagem'] ?? 'dinovatech:latest',
                                 'readiness_path' => $_POST['saas_readiness_path'] ?? '/dinovatech/login.php',
+                                'volume_mount_path' => $_POST['saas_volume_mount_path'] ?? '',
+                                'volume_host_path' => $_POST['saas_volume_host_path'] ?? '',
                                 'limite_memoria' => $_POST['saas_limite_memoria'] ?? '128Mi',
                                 'limite_cpu' => $_POST['saas_limite_cpu'] ?? '250m'
                             ],

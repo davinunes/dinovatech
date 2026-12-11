@@ -64,6 +64,8 @@ class SaasProvisionerHelper
             'custom_envs' => "",
             'versao_imagem' => defined('K3S_DEFAULT_IMAGE') ? K3S_DEFAULT_IMAGE : 'dinovatech:latest',
             'readiness_path' => '/dinovatech/login.php',
+            'volume_mount_path' => '',
+            'volume_host_path' => '',
             'limite_memoria' => '128Mi',
             'limite_cpu' => '250m'
         ];
@@ -110,6 +112,8 @@ class SaasProvisionerHelper
 
         $imagem = mysqli_real_escape_string($link, trim($data['versao_imagem'] ?? 'dinovatech:latest'));
         $readinessPath = mysqli_real_escape_string($link, self::normalizeReadinessPath($data['readiness_path'] ?? null));
+        $volumeMountPath = mysqli_real_escape_string($link, trim($data['volume_mount_path'] ?? ''));
+        $volumeHostPath = mysqli_real_escape_string($link, trim($data['volume_host_path'] ?? ''));
         $memoria = mysqli_real_escape_string($link, trim($data['limite_memoria'] ?? '128Mi'));
         $cpu = mysqli_real_escape_string($link, trim($data['limite_cpu'] ?? '250m'));
 
@@ -134,6 +138,8 @@ class SaasProvisionerHelper
                     custom_envs = " . (!empty($customEnvs) ? "'$customEnvs'" : "NULL") . ",
                     versao_imagem = '$imagem',
                     readiness_path = '$readinessPath',
+                    volume_mount_path = " . (!empty($volumeMountPath) ? "'$volumeMountPath'" : "NULL") . ",
+                    volume_host_path = " . (!empty($volumeHostPath) ? "'$volumeHostPath'" : "NULL") . ",
                     limite_memoria = '$memoria',
                     limite_cpu = '$cpu'
                   WHERE id_tenant = '$idTenant'";
@@ -145,9 +151,9 @@ class SaasProvisionerHelper
             ];
         } else {
             $q = "INSERT INTO saas_tenants 
-                  (id_recorrencia, id_cliente, slug_instancia, subdominio, dominio_customizado, namespace_k8s, db_name, db_user, db_password, db_host, db_port, app_mode_vet, app_master_key, custom_envs, versao_imagem, readiness_path, limite_memoria, limite_cpu, status_pod)
+                  (id_recorrencia, id_cliente, slug_instancia, subdominio, dominio_customizado, namespace_k8s, db_name, db_user, db_password, db_host, db_port, app_mode_vet, app_master_key, custom_envs, versao_imagem, readiness_path, volume_mount_path, volume_host_path, limite_memoria, limite_cpu, status_pod)
                   VALUES 
-                  ('$idRecorrencia', '$idCliente', '$slug', '$subdominio', " . (!empty($dominioCustom) ? "'$dominioCustom'" : "NULL") . ", '$namespace', '$dbName', '$dbUser', '$dbPass', " . (!empty($dbHost) ? "'$dbHost'" : "NULL") . ", '$dbPort', '$appModeVet', '$appMasterKey', " . (!empty($customEnvs) ? "'$customEnvs'" : "NULL") . ", '$imagem', '$readinessPath', '$memoria', '$cpu', 'PENDING')";
+                  ('$idRecorrencia', '$idCliente', '$slug', '$subdominio', " . (!empty($dominioCustom) ? "'$dominioCustom'" : "NULL") . ", '$namespace', '$dbName', '$dbUser', '$dbPass', " . (!empty($dbHost) ? "'$dbHost'" : "NULL") . ", '$dbPort', '$appModeVet', '$appMasterKey', " . (!empty($customEnvs) ? "'$customEnvs'" : "NULL") . ", '$imagem', '$readinessPath', " . (!empty($volumeMountPath) ? "'$volumeMountPath'" : "NULL") . ", " . (!empty($volumeHostPath) ? "'$volumeHostPath'" : "NULL") . ", '$memoria', '$cpu', 'PENDING')";
             $res = DBExecute($link, $q);
             return [
                 'success' => (bool)$res,
@@ -250,6 +256,94 @@ class SaasProvisionerHelper
             'failureThreshold' => 3
         ];
 
+        $volumeMountPath = trim($t['volume_mount_path'] ?? '');
+        $volumeHostPath = trim($t['volume_host_path'] ?? '');
+        $pvcPayload = null;
+        $volumeMounts = [];
+        $volumes = [];
+        $strategy = [
+            'type' => 'RollingUpdate',
+            'rollingUpdate' => [
+                'maxSurge' => 1,
+                'maxUnavailable' => 0
+            ]
+        ];
+
+        if ($volumeMountPath !== '') {
+            $volumeMounts[] = [
+                'name' => 'tenant-data',
+                'mountPath' => $volumeMountPath
+            ];
+
+            if ($volumeHostPath !== '') {
+                $volumes[] = [
+                    'name' => 'tenant-data',
+                    'hostPath' => [
+                        'path' => $volumeHostPath,
+                        'type' => 'DirectoryOrCreate'
+                    ]
+                ];
+            } else {
+                $pvcPayload = [
+                    'apiVersion' => 'v1',
+                    'kind' => 'PersistentVolumeClaim',
+                    'metadata' => [
+                        'name' => 'tenant-data-pvc',
+                        'namespace' => $namespace
+                    ],
+                    'spec' => [
+                        'accessModes' => ['ReadWriteOnce'],
+                        'storageClassName' => 'local-path',
+                        'resources' => [
+                            'requests' => [
+                                'storage' => '1Gi'
+                            ]
+                        ]
+                    ]
+                ];
+                $volumes[] = [
+                    'name' => 'tenant-data',
+                    'persistentVolumeClaim' => [
+                        'claimName' => 'tenant-data-pvc'
+                    ]
+                ];
+                $strategy = ['type' => 'Recreate'];
+            }
+        }
+
+        $containerSpec = [
+            'name' => 'php-app',
+            'image' => $t['versao_imagem'],
+            'imagePullPolicy' => self::resolveImagePullPolicy($t['versao_imagem']),
+            'ports' => [
+                ['containerPort' => 80]
+            ],
+            'envFrom' => [
+                ['secretRef' => ['name' => 'tenant-env']]
+            ],
+            'resources' => [
+                'requests' => [
+                    'cpu' => '50m',
+                    'memory' => '64Mi'
+                ],
+                'limits' => [
+                    'cpu' => $t['limite_cpu'],
+                    'memory' => $t['limite_memoria']
+                ]
+            ],
+            'readinessProbe' => $readinessProbe
+        ];
+        if (!empty($volumeMounts)) {
+            $containerSpec['volumeMounts'] = $volumeMounts;
+        }
+
+        $podSpec = [
+            'containers' => [$containerSpec]
+        ];
+        if (!empty($volumes)) {
+            $podSpec['volumes'] = $volumes;
+        }
+
         $deploymentPayload = [
             'apiVersion' => 'apps/v1',
             'kind' => 'Deployment',
@@ -263,13 +357,7 @@ class SaasProvisionerHelper
             ],
             'spec' => [
                 'replicas' => 1,
-                'strategy' => [
-                    'type' => 'RollingUpdate',
-                    'rollingUpdate' => [
-                        'maxSurge' => 1,
-                        'maxUnavailable' => 0
-                    ]
-                ],
+                'strategy' => $strategy,
                 'selector' => [
                     'matchLabels' => [
                         'app' => $appName
@@ -285,32 +373,7 @@ class SaasProvisionerHelper
                             'dinovatech.com/env-hash' => $envHash
                         ]
                     ],
-                    'spec' => [
-                        'containers' => [
-                            [
-                                'name' => 'php-app',
-                                'image' => $t['versao_imagem'],
-                                'imagePullPolicy' => self::resolveImagePullPolicy($t['versao_imagem']),
-                                'ports' => [
-                                    ['containerPort' => 80]
-                                ],
-                                'envFrom' => [
-                                    ['secretRef' => ['name' => 'tenant-env']]
-                                ],
-                                'resources' => [
-                                    'requests' => [
-                                        'cpu' => '50m',
-                                        'memory' => '64Mi'
-                                    ],
-                                    'limits' => [
-                                        'cpu' => $t['limite_cpu'],
-                                        'memory' => $t['limite_memoria']
-                                    ]
-                                ],
-                                'readinessProbe' => $readinessProbe
-                            ]
-                        ]
-                    ]
+                    'spec' => $podSpec
                 ]
             ]
         ];
@@ -340,10 +403,14 @@ class SaasProvisionerHelper
         return [
             'namespace' => $namespacePayload,
             'secret' => $secretPayload,
+            'pvc' => $pvcPayload,
             'deployment' => $deploymentPayload,
             'service' => $svcPayload,
             'env_hash' => $envHash,
-            'readiness_probe' => $readinessProbe
+            'readiness_probe' => $readinessProbe,
+            'volume_mounts' => $volumeMounts,
+            'volumes' => $volumes,
+            'env_count' => count($stringData)
         ];
     }
 
@@ -404,7 +471,7 @@ class SaasProvisionerHelper
     public static function formatManifestsYaml(array $manifests, bool $maskSecrets = true): string
     {
         $docs = [];
-        foreach (['namespace', 'secret', 'deployment', 'service'] as $part) {
+        foreach (['namespace', 'secret', 'pvc', 'deployment', 'service'] as $part) {
             if (empty($manifests[$part])) continue;
             $doc = $manifests[$part];
             if ($part === 'secret' && $maskSecrets && !empty($doc['stringData'])) {
@@ -457,14 +524,37 @@ class SaasProvisionerHelper
             $k3s->request('PUT', "/api/v1/namespaces/{$namespace}/secrets/tenant-env", $secretPayload);
         }
 
+        // 2.5 Cria PVC se volume persistente estiver configurado sem hostPath
+        if (!empty($manifests['pvc'])) {
+            $k3s->request('POST', "/api/v1/namespaces/{$namespace}/persistentvolumeclaims", $manifests['pvc']);
+        }
+
         // 3. Cria ou atualiza Deployment com RollingUpdate Zero-Downtime
         $deploymentPayload = $manifests['deployment'];
         $depRes = $k3s->request('POST', "/apis/apps/v1/namespaces/{$namespace}/deployments", $deploymentPayload);
 
         // Se o Deployment já existir (409 Conflict), aplica atualização via PATCH (RollingUpdate automático)
         if (!$depRes['success'] && ($depRes['http_code'] ?? 0) === 409) {
+            $patchContainer = [
+                'name' => 'php-app',
+                'image' => $t['versao_imagem'],
+                'imagePullPolicy' => self::resolveImagePullPolicy($t['versao_imagem']),
+                'resources' => [
+                    'requests' => [
+                        'cpu' => '50m',
+                        'memory' => '64Mi'
+                    ],
+                    'limits' => [
+                        'cpu' => $t['limite_cpu'],
+                        'memory' => $t['limite_memoria']
+                    ]
+                ],
+                'readinessProbe' => $manifests['readiness_probe'],
+                'volumeMounts' => !empty($manifests['volume_mounts']) ? $manifests['volume_mounts'] : null
+            ];
             $patchPayload = [
                 'spec' => [
+                    'strategy' => $manifests['deployment']['spec']['strategy'],
                     'template' => [
                         'metadata' => [
                             'annotations' => [
@@ -472,24 +562,8 @@ class SaasProvisionerHelper
                             ]
                         ],
                         'spec' => [
-                            'containers' => [
-                                [
-                                    'name' => 'php-app',
-                                    'image' => $t['versao_imagem'],
-                                    'imagePullPolicy' => self::resolveImagePullPolicy($t['versao_imagem']),
-                                    'resources' => [
-                                        'requests' => [
-                                            'cpu' => '50m',
-                                            'memory' => '64Mi'
-                                        ],
-                                        'limits' => [
-                                            'cpu' => $t['limite_cpu'],
-                                            'memory' => $t['limite_memoria']
-                                        ]
-                                    ],
-                                    'readinessProbe' => $manifests['readiness_probe']
-                                ]
-                            ]
+                            'containers' => [$patchContainer],
+                            'volumes' => !empty($manifests['volumes']) ? $manifests['volumes'] : null
                         ]
                     ]
                 ]
@@ -982,6 +1056,20 @@ class SaasProvisionerHelper
             DBExecute($link, "UPDATE saas_tenants SET status_pod = 'SUSPENDED' WHERE id_tenant = '$idSafe'");
         }
 
+        $manifests = self::buildTenantManifests($t);
+        $cronsCount = 0;
+        $resCronCount = DBExecute($link, "SELECT COUNT(*) AS total FROM saas_tenant_crons WHERE id_tenant = '$idSafe' AND ativo = 1");
+        if ($resCronCount && ($rowC = mysqli_fetch_assoc($resCronCount))) {
+            $cronsCount = (int)$rowC['total'];
+        }
+
+        $volMount = trim($t['volume_mount_path'] ?? '');
+        $volHost = trim($t['volume_host_path'] ?? '');
+        $volType = 'ephemeral';
+        if ($volMount !== '') {
+            $volType = ($volHost !== '') ? 'hostPath' : 'pvc';
+        }
+
         return [
             'success' => true,
             'id_tenant' => $idSafe,
@@ -1000,7 +1088,28 @@ class SaasProvisionerHelper
             'status_pod' => $syncDbStatus,
             'pods' => $pods,
             'events' => $events,
-            'manifest_yaml' => self::formatManifestsYaml(self::buildTenantManifests($t), true)
+            'manifest_yaml' => self::formatManifestsYaml($manifests, true),
+            'topology' => [
+                'namespace' => $namespace,
+                'app_name' => $appName,
+                'subdominio' => $t['subdominio'],
+                'dominio_customizado' => $t['dominio_customizado'] ?? '',
+                'service_port' => 80,
+                'container_port' => 80,
+                'readiness_path' => self::normalizeReadinessPath($t['readiness_path'] ?? null),
+                'image' => $k8sImage ?: $t['versao_imagem'],
+                'pull_policy' => self::resolveImagePullPolicy($t['versao_imagem']),
+                'cpu_limit' => $t['limite_cpu'],
+                'memory_limit' => $t['limite_memoria'],
+                'volume_type' => $volType,
+                'volume_mount_path' => $volMount,
+                'volume_host_path' => $volHost,
+                'env_count' => $manifests['env_count'] ?? 0,
+                'db_host' => $t['db_host'] ?: '127.0.0.1',
+                'db_port' => $t['db_port'] ?: 3306,
+                'db_name' => $t['db_name'],
+                'crons_count' => $cronsCount
+            ]
         ];
     }
 

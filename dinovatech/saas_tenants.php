@@ -623,9 +623,115 @@ $initialNodes = $k3s->getNodes();
 
                     <!-- Card 3: Estratégia & Health -->
                     <div class="bg-slate-50 p-4 rounded-xl border border-slate-200">
-                        <span class="text-xs font-semibold uppercase text-slate-400">Estratégia Zero-Downtime</span>
-                        <div class="text-xs font-bold text-indigo-700 mt-1">RollingUpdate (Surge: 1, Unavail: 0)</div>
-                        <div class="text-[11px] text-slate-500 mt-0.5">Readiness: GET /login.php:80</div>
+                        <span class="text-xs font-semibold uppercase text-slate-400">Estratégia &amp; Health</span>
+                        <div class="text-xs font-bold text-indigo-700 mt-1" id="modalRolloutStrategy">RollingUpdate (Surge: 1, Unavail: 0)</div>
+                        <div class="text-[11px] text-slate-500 mt-0.5 font-mono truncate" id="modalRolloutReadiness">Readiness: GET /dinovatech/login.php:80</div>
+                    </div>
+                </div>
+
+                <!-- Card Topologia do Namespace (Peças Encaixadas & Portas) -->
+                <div class="bg-slate-900 rounded-2xl p-4 border border-slate-800 text-slate-200 shadow-inner">
+                    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-3">
+                        <h4 class="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
+                            <span class="material-icons text-sm text-cyan-400">hub</span>
+                            <span>Topologia do Namespace</span>
+                            <span id="topoNamespaceBadge" class="px-2 py-0.5 rounded bg-slate-800 text-cyan-300 font-mono text-[11px] border border-slate-700">tenant-...</span>
+                        </h4>
+                        <span class="text-[11px] text-slate-400 font-mono">Fluxo de Rede, Portas &amp; Recursos Acoplados</span>
+                    </div>
+
+                    <!-- Fluxo Principal: Caddy -> Service -> Pod/Container -->
+                    <div class="grid grid-cols-1 md:grid-cols-11 gap-2 items-stretch">
+                        <!-- Peça 1: Caddy Ingress -->
+                        <div class="md:col-span-3 bg-slate-800/80 border border-emerald-500/40 rounded-xl p-3 flex flex-col justify-between">
+                            <div>
+                                <div class="flex items-center justify-between">
+                                    <span class="text-[10px] font-bold uppercase text-emerald-400 flex items-center gap-1">
+                                        <span class="material-icons text-xs">lock</span> Ingress Caddy
+                                    </span>
+                                    <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-800">:80 / :443</span>
+                                </div>
+                                <div class="font-mono text-[11px] font-bold text-white mt-1.5 truncate" id="topoIngressHost" title="">-</div>
+                            </div>
+                            <div class="text-[10px] text-slate-400 mt-2">On-Demand TLS (Let's Encrypt)</div>
+                        </div>
+
+                        <!-- Conector 1 -->
+                        <div class="hidden md:flex md:col-span-1 items-center justify-center text-slate-500">
+                            <span class="material-icons text-lg text-cyan-400">arrow_forward</span>
+                        </div>
+
+                        <!-- Peça 2: Service ClusterIP -->
+                        <div class="md:col-span-3 bg-slate-800/80 border border-cyan-500/40 rounded-xl p-3 flex flex-col justify-between">
+                            <div>
+                                <div class="flex items-center justify-between">
+                                    <span class="text-[10px] font-bold uppercase text-cyan-400 flex items-center gap-1">
+                                        <span class="material-icons text-xs">lan</span> Service
+                                    </span>
+                                    <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-cyan-950 text-cyan-300 border border-cyan-800" id="topoSvcPorts">80 → 80</span>
+                                </div>
+                                <div class="font-mono text-[11px] font-bold text-white mt-1.5 truncate" id="topoSvcName">app-...</div>
+                            </div>
+                            <div class="text-[10px] text-slate-400 mt-2">ClusterIP Interno</div>
+                        </div>
+
+                        <!-- Conector 2 -->
+                        <div class="hidden md:flex md:col-span-1 items-center justify-center text-slate-500">
+                            <span class="material-icons text-lg text-purple-400">arrow_forward</span>
+                        </div>
+
+                        <!-- Peça 3: Pod & Container -->
+                        <div class="md:col-span-3 bg-slate-800/90 border border-purple-500/50 rounded-xl p-3 flex flex-col justify-between">
+                            <div>
+                                <div class="flex items-center justify-between">
+                                    <span class="text-[10px] font-bold uppercase text-purple-300 flex items-center gap-1">
+                                        <span class="material-icons text-xs">deployed_code</span> Pod (php-app)
+                                    </span>
+                                    <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-purple-950 text-purple-300 border border-purple-800" id="topoPodPort">:80</span>
+                                </div>
+                                <div class="font-mono text-[11px] font-bold text-white mt-1.5 truncate" id="topoPodImage" title="">-</div>
+                            </div>
+                            <div class="text-[10px] text-slate-300 font-mono mt-2 truncate" id="topoPodProbe">Probe: -</div>
+                        </div>
+                    </div>
+
+                    <!-- Peças Encaixadas no Pod: Secret, Volume, Banco, CronJobs -->
+                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 mt-3 pt-3 border-t border-slate-800">
+                        <!-- Secret -->
+                        <div class="bg-slate-800/60 border border-slate-700 rounded-lg p-2.5 flex items-start gap-2">
+                            <span class="material-icons text-sm text-amber-400 mt-0.5">vpn_key</span>
+                            <div class="min-w-0">
+                                <div class="text-[10px] font-bold uppercase text-amber-300">Secret: tenant-env</div>
+                                <div class="text-[11px] font-mono text-slate-300 truncate" id="topoSecretInfo">- variáveis</div>
+                            </div>
+                        </div>
+
+                        <!-- Volume / Storage -->
+                        <div class="bg-slate-800/60 border border-slate-700 rounded-lg p-2.5 flex items-start gap-2">
+                            <span class="material-icons text-sm text-indigo-400 mt-0.5">hard_drive</span>
+                            <div class="min-w-0">
+                                <div class="text-[10px] font-bold uppercase text-indigo-300" id="topoVolTitle">Storage</div>
+                                <div class="text-[11px] font-mono text-slate-300 truncate" id="topoVolDetail" title="">Efêmero (Stateless)</div>
+                            </div>
+                        </div>
+
+                        <!-- Banco de Dados -->
+                        <div class="bg-slate-800/60 border border-slate-700 rounded-lg p-2.5 flex items-start gap-2">
+                            <span class="material-icons text-sm text-emerald-400 mt-0.5">storage</span>
+                            <div class="min-w-0">
+                                <div class="text-[10px] font-bold uppercase text-emerald-300">MariaDB Remoto</div>
+                                <div class="text-[11px] font-mono text-slate-300 truncate" id="topoDbInfo" title="">-</div>
+                            </div>
+                        </div>
+
+                        <!-- CronJobs -->
+                        <div class="bg-slate-800/60 border border-slate-700 rounded-lg p-2.5 flex items-start gap-2">
+                            <span class="material-icons text-sm text-rose-400 mt-0.5">schedule</span>
+                            <div class="min-w-0">
+                                <div class="text-[10px] font-bold uppercase text-rose-300">CronJobs K3s</div>
+                                <div class="text-[11px] font-mono text-slate-300 truncate" id="topoCronInfo">0 rotinas</div>
+                            </div>
+                        </div>
                     </div>
                 </div>
 
@@ -1075,6 +1181,39 @@ $initialNodes = $k3s->getNodes();
                     }
 
                     $('#modalRolloutManifestYaml').val(d.manifest_yaml || '');
+
+                    // Atualiza Card de Topologia do Namespace
+                    if (d.topology) {
+                        const tp = d.topology;
+                        const isPvc = (tp.volume_type === 'pvc');
+                        $('#modalRolloutStrategy').text(isPvc ? 'Recreate (PVC ReadWriteOnce)' : 'RollingUpdate (Surge: 1, Unavail: 0)');
+                        $('#modalRolloutReadiness').text('Readiness: GET ' + tp.readiness_path + ':' + tp.container_port);
+
+                        $('#topoNamespaceBadge').text(tp.namespace);
+                        $('#topoIngressHost').text(tp.subdominio).attr('title', tp.subdominio + (tp.dominio_customizado ? ' | ' + tp.dominio_customizado : ''));
+                        $('#topoSvcName').text(tp.app_name);
+                        $('#topoSvcPorts').text(tp.service_port + ' → ' + tp.container_port);
+                        $('#topoPodPort').text(':' + tp.container_port + ' (' + tp.pull_policy + ')');
+                        $('#topoPodImage').text(tp.image).attr('title', tp.image);
+                        $('#topoPodProbe').text('GET ' + tp.readiness_path + ':' + tp.container_port + ' | ' + tp.cpu_limit + ' / ' + tp.memory_limit);
+
+                        $('#topoSecretInfo').text(tp.env_count + ' variáveis injetadas');
+
+                        if (tp.volume_type === 'hostPath') {
+                            $('#topoVolTitle').text('Volume: hostPath');
+                            $('#topoVolDetail').text(tp.volume_host_path + ' → ' + tp.volume_mount_path).attr('title', tp.volume_host_path + ' → ' + tp.volume_mount_path);
+                        } else if (tp.volume_type === 'pvc') {
+                            $('#topoVolTitle').text('Volume: PVC (1Gi)');
+                            $('#topoVolDetail').text('local-path → ' + tp.volume_mount_path).attr('title', 'tenant-data-pvc → ' + tp.volume_mount_path);
+                        } else {
+                            $('#topoVolTitle').text('Storage: Efêmero');
+                            $('#topoVolDetail').text('Stateless (sem volume)').attr('title', 'Sem volume persistente');
+                        }
+
+                        const dbDesc = tp.db_host + ':' + tp.db_port + '/' + tp.db_name;
+                        $('#topoDbInfo').text(dbDesc).attr('title', dbDesc);
+                        $('#topoCronInfo').text(tp.crons_count + ' rotina(s) ativa(s)');
+                    }
                 } else {
                     alert('Erro ao carregar detalhes: ' + (res.message || 'Sem resposta.'));
                 }
